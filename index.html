@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#fafaf7">
+<title>음성 녹음기</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js" defer></script>
+<style>
+  :root {
+    --bg: #fafaf7;
+    --surface: #ffffff;
+    --surface-2: #f5f3ee;
+    --border: #ebe7df;
+    --border-strong: #d9d4c8;
+    --text: #1a1a1a;
+    --text-2: #6b6660;
+    --text-3: #a8a39a;
+    --accent: #1a1a1a;
+    --accent-soft: #f0ede4;
+    --rec: #d94545;
+    --rec-soft: #fdf0ee;
+    --warn: #c89645;
+    --ok: #5e8a5e;
+  }
+  
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  
+  html, body { background: var(--bg); }
+  
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', sans-serif;
+    color: var(--text);
+    min-height: 100vh;
+    padding: 24px 18px 60px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  
+  .container { max-width: 560px; width: 100%; }
+  
+  header { text-align: center; margin-bottom: 24px; }
+  
+  .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  
+  .logo-dot {
+    width: 8px;
+    height: 8px;
+    background: var(--rec);
+    border-radius: 50%;
+  }
+  
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  
+  .subtitle {
+    color: var(--text-2);
+    font-size: 0.82rem;
+  }
+  
+  /* Status chips */
+  .status-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 18px;
+  }
+  
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    font-size: 0.72rem;
+    color: var(--text-2);
+  }
+  
+  .chip-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-3);
+    flex-shrink: 0;
+  }
+  
+  .chip.ok { color: var(--ok); border-color: rgba(94, 138, 94, 0.3); }
+  .chip.ok .chip-dot { background: var(--ok); }
+  .chip.warn { color: var(--warn); border-color: rgba(200, 150, 69, 0.3); }
+  .chip.warn .chip-dot { background: var(--warn); }
+  .chip.err { color: var(--rec); border-color: rgba(217, 69, 69, 0.3); }
+  .chip.err .chip-dot { background: var(--rec); animation: chip-pulse 1.5s infinite; }
+  
+  @keyframes chip-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  
+  /* Recorder card */
+  .recorder {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px 24px 24px;
+    margin-bottom: 16px;
+    transition: all 0.3s ease;
+  }
+  
+  .recorder.error {
+    border-color: var(--rec);
+    background: var(--rec-soft);
+    animation: shake 0.4s;
+  }
+  
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+  
+  .timer-wrap {
+    text-align: center;
+    margin-bottom: 16px;
+  }
+  
+  .timer {
+    font-size: 2.6rem;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  
+  .timer.paused { animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+  
+  .timer-label {
+    font-size: 0.75rem;
+    color: var(--text-2);
+    letter-spacing: 0.05em;
+  }
+  
+  .timer-label.recording { color: var(--rec); font-weight: 500; }
+  .timer-label.paused { color: var(--warn); font-weight: 500; }
+  .timer-label.error { color: var(--rec); font-weight: 600; }
+  
+  /* Waveform visualization */
+  .waveform {
+    height: 60px;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    transition: opacity 0.3s;
+  }
+  
+  .waveform.inactive { opacity: 0.4; }
+  
+  .wave-bar {
+    width: 4px;
+    background: var(--text);
+    border-radius: 2px;
+    transition: height 0.08s ease-out, background 0.3s;
+    will-change: height;
+  }
+  
+  .recording .wave-bar { background: var(--rec); }
+  .paused-state .wave-bar { background: var(--warn); }
+  .error-state .wave-bar { background: var(--rec); }
+  
+  /* Idle waveform: subtle breathing */
+  .waveform.idle .wave-bar {
+    animation: idle-breathe 2s ease-in-out infinite;
+    background: var(--text-3);
+  }
+  
+  @keyframes idle-breathe {
+    0%, 100% { height: 4px; }
+    50% { height: 8px; }
+  }
+  
+  .waveform.idle .wave-bar:nth-child(2n) { animation-delay: 0.1s; }
+  .waveform.idle .wave-bar:nth-child(3n) { animation-delay: 0.2s; }
+  .waveform.idle .wave-bar:nth-child(4n) { animation-delay: 0.3s; }
+  .waveform.idle .wave-bar:nth-child(5n) { animation-delay: 0.4s; }
+  
+  /* Live caption */
+  .caption {
+    background: var(--surface-2);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin-bottom: 22px;
+    min-height: 88px;
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 0.95rem;
+    line-height: 1.65;
+    color: var(--text);
+    transition: all 0.2s;
+  }
+  
+  .caption-empty {
+    color: var(--text-3);
+    font-size: 0.85rem;
+    text-align: center;
+    padding: 18px 0;
+  }
+  
+  .caption-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.65rem;
+    color: var(--text-2);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 10px;
+    font-weight: 600;
+  }
+  
+  .live-pulse {
+    width: 6px;
+    height: 6px;
+    background: var(--rec);
+    border-radius: 50%;
+    animation: pulse 1.2s infinite;
+  }
+  
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.3; transform: scale(0.75); }
+  }
+  
+  .caption-final { color: var(--text); }
+  .caption-interim { color: var(--text-2); font-style: italic; opacity: 0.8; }
+  
+  .caption.error {
+    background: var(--rec-soft);
+    color: var(--rec);
+  }
+  
+  .caption-error-msg {
+    text-align: center;
+    padding: 14px;
+    font-size: 0.85rem;
+    color: var(--rec);
+  }
+  
+  /* Controls */
+  .controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 22px;
+  }
+  
+  .btn {
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    color: var(--text);
+    background: none;
+    font-family: inherit;
+  }
+  
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn:not(:disabled):active { transform: scale(0.92); }
+  
+  .btn-main {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    background: var(--text);
+    color: white;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+    position: relative;
+  }
+  
+  .btn-main:not(:disabled):hover {
+    transform: scale(1.03);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.12);
+  }
+  
+  .btn-main.recording {
+    background: var(--rec);
+    animation: rec-pulse 2s infinite;
+  }
+  
+  .btn-main.recording::before {
+    content: '';
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    border: 2px solid var(--rec);
+    animation: ripple 2s infinite;
+    pointer-events: none;
+  }
+  
+  .btn-main.error {
+    background: var(--rec);
+    animation: error-shake 0.5s;
+  }
+  
+  @keyframes error-shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-4px); }
+    40% { transform: translateX(4px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+  }
+  
+  @keyframes rec-pulse {
+    0%, 100% { box-shadow: 0 4px 16px rgba(217, 69, 69, 0.25); }
+    50% { box-shadow: 0 4px 32px rgba(217, 69, 69, 0.45); }
+  }
+  
+  @keyframes ripple {
+    0% { transform: scale(1); opacity: 0.8; }
+    100% { transform: scale(1.4); opacity: 0; }
+  }
+  
+  .btn-sub {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  
+  .btn-sub:not(:disabled):hover { background: var(--accent-soft); }
+  .btn-sub.active { background: var(--accent-soft); border-color: var(--border-strong); }
+  
+  .btn-main svg { width: 32px; height: 32px; fill: currentColor; }
+  .btn-sub svg { width: 18px; height: 18px; fill: currentColor; }
+  
+  .btn-label {
+    font-size: 0.68rem;
+    color: var(--text-2);
+    margin-top: 8px;
+    letter-spacing: 0.02em;
+  }
+  
+  .btn-wrap { display: flex; flex-direction: column; align-items: center; }
+  
+  /* Recordings */
+  .recordings {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 22px;
+  }
+  
+  .recordings-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  
+  .recordings h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  
+  .count {
+    font-size: 0.75rem;
+    color: var(--text-3);
+  }
+  
+  .empty {
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--text-3);
+    font-size: 0.85rem;
+  }
+  
+  .empty svg {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 10px;
+    opacity: 0.4;
+  }
+  
+  .item {
+    border-top: 1px solid var(--border);
+    padding: 14px 0;
+  }
+  
+  .item:first-of-type { border-top: none; padding-top: 0; }
+  .item:last-of-type { padding-bottom: 0; }
+  
+  .item-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  
+  .item-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+  
+  .item-name {
+    font-weight: 500;
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  
+  .item-meta {
+    font-size: 0.7rem;
+    color: var(--text-3);
+  }
+  
+  .item-actions { display: flex; gap: 4px; position: relative; flex-shrink: 0; }
+  
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+  }
+  
+  .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+  .icon-btn.del:hover { background: var(--rec-soft); color: var(--rec); }
+  .icon-btn svg { width: 14px; height: 14px; fill: currentColor; }
+  
+  .menu {
+    position: absolute;
+    top: 36px;
+    right: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px;
+    min-width: 200px;
+    z-index: 50;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.08);
+    display: none;
+  }
+  
+  .menu.show { display: block; }
+  
+  .menu-label {
+    font-size: 0.62rem;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 6px 8px 4px;
+    font-weight: 600;
+  }
+  
+  .menu .fmt-row { display: flex; gap: 3px; padding: 0 6px 6px; }
+  
+  .fmt-opt {
+    flex: 1;
+    padding: 5px 6px;
+    font-size: 0.72rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: center;
+    color: var(--text-2);
+    transition: all 0.15s;
+  }
+  
+  .fmt-opt.active {
+    background: var(--text);
+    color: white;
+    border-color: var(--text);
+    font-weight: 500;
+  }
+  
+  .menu hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+  
+  .menu button.mi {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 10px;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 0.83rem;
+    text-align: left;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  
+  .menu button.mi:hover { background: var(--surface-2); }
+  .menu button.mi:disabled { opacity: 0.4; cursor: not-allowed; }
+  
+  audio { width: 100%; height: 34px; margin-bottom: 8px; }
+  
+  .transcript {
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    max-height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  
+  .transcript.empty-t {
+    color: var(--text-3);
+    font-style: italic;
+    font-size: 0.78rem;
+    text-align: center;
+    padding: 14px;
+  }
+  
+  /* Notices */
+  .notice {
+    padding: 11px 14px;
+    border-radius: 11px;
+    margin-bottom: 12px;
+    font-size: 0.82rem;
+    line-height: 1.55;
+  }
+  
+  .notice-warn {
+    background: #fdf6e8;
+    color: #8a6818;
+    border: 1px solid #f0e0b8;
+    display: none;
+  }
+  .notice-warn.show { display: block; }
+  
+  .notice-err {
+    background: var(--rec-soft);
+    color: #8a2828;
+    border: 1px solid #f0c8c8;
+    display: none;
+  }
+  .notice-err.show { display: block; }
+  
+  .notice strong { display: block; margin-bottom: 3px; font-weight: 600; }
+  
+  /* Overlay */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(250, 250, 247, 0.85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    backdrop-filter: blur(8px);
+  }
+  
+  .overlay.show { display: flex; }
+  
+  .overlay-box {
+    background: var(--surface);
+    padding: 24px 32px;
+    border-radius: 14px;
+    text-align: center;
+    border: 1px solid var(--border);
+    max-width: 320px;
+  }
+  
+  .spinner {
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--border);
+    border-top-color: var(--text);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 12px;
+  }
+  
+  @keyframes spin { to { transform: rotate(360deg); } }
+  
+  .caption::-webkit-scrollbar, .transcript::-webkit-scrollbar { width: 4px; }
+  .caption::-webkit-scrollbar-thumb, .transcript::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 2px;
+  }
+  
+  .hint {
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--text-3);
+    margin-top: 18px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo">
+      <span class="logo-dot"></span>
+      <h1>음성 녹음기</h1>
+    </div>
+    <p class="subtitle">실시간 자막 · 음성 다운로드</p>
+  </header>
+  
+  <div class="status-row">
+    <div class="chip" id="micChip"><span class="chip-dot"></span><span id="micChipText">마이크 확인 중</span></div>
+    <div class="chip" id="sttChip"><span class="chip-dot"></span><span id="sttChipText">자막 확인 중</span></div>
+  </div>
+  
+  <div class="notice notice-warn" id="warnMsg"></div>
+  <div class="notice notice-err" id="errMsg"></div>
+  
+  <div class="recorder" id="recorder">
+    <div class="timer-wrap">
+      <div class="timer" id="timer">00:00</div>
+      <div class="timer-label" id="timerLabel">준비됨</div>
+    </div>
+    
+    <div class="waveform idle" id="waveform"></div>
+    
+    <div class="caption" id="caption">
+      <div class="caption-empty">녹음을 시작하면 여기에 자막이 표시됩니다</div>
+    </div>
+    
+    <div class="controls">
+      <div class="btn-wrap">
+        <button class="btn btn-sub" id="pauseBtn" disabled aria-label="일시정지">
+          <svg id="pauseIcon" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        </button>
+        <span class="btn-label">일시정지</span>
+      </div>
+      <div class="btn-wrap">
+        <button class="btn btn-main" id="recordBtn" aria-label="녹음">
+          <svg id="micIcon" viewBox="0 0 24 24">
+            <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+          </svg>
+        </button>
+        <span class="btn-label" id="recordLabel">녹음</span>
+      </div>
+      <div class="btn-wrap">
+        <button class="btn btn-sub" id="stopBtn" disabled aria-label="정지">
+          <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+        </button>
+        <span class="btn-label">정지</span>
+      </div>
+    </div>
+  </div>
+  
+  <div class="recordings">
+    <div class="recordings-head">
+      <h2>녹음 목록</h2>
+      <span class="count" id="count"></span>
+    </div>
+    <div id="list">
+      <div class="empty">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+        <div>아직 녹음이 없어요</div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="hint">Space: 녹음/일시정지 · Esc: 정지</div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="overlay-box">
+    <div class="spinner"></div>
+    <div id="overlayText" style="font-size:0.88rem">처리 중...</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+  
+  // ========== State ==========
+  let mediaRecorder = null, audioChunks = [];
+  let recState = 'idle'; // idle | recording | paused | error
+  let startTime = 0, elapsed = 0, timerInt = null;
+  let stream = null;
+  let recognition = null, recogActive = false, sttRestartLock = false;
+  let finalText = '', interimText = '';
+  let recordings = [], counter = 0;
+  let sttSupported = false, sttFailReason = '';
+  
+  // Audio analysis (waveform)
+  let audioCtx = null, analyser = null, dataArray = null, animFrame = null;
+  
+  const NUM_BARS = 32;
+  
+  // ========== DOM ==========
+  const $ = id => document.getElementById(id);
+  const recorder = $('recorder');
+  const recordBtn = $('recordBtn'), pauseBtn = $('pauseBtn'), stopBtn = $('stopBtn');
+  const micIcon = $('micIcon'), pauseIcon = $('pauseIcon');
+  const recordLabel = $('recordLabel');
+  const timer = $('timer'), timerLabel = $('timerLabel');
+  const caption = $('caption');
+  const waveform = $('waveform');
+  const list = $('list'), count = $('count');
+  const micChip = $('micChip'), micChipText = $('micChipText');
+  const sttChip = $('sttChip'), sttChipText = $('sttChipText');
+  const warnMsg = $('warnMsg'), errMsg = $('errMsg');
+  const overlay = $('overlay'), overlayText = $('overlayText');
+  
+  const MIC_SVG = '<path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>';
+  const ERR_SVG = '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>';
+  const PAUSE_SVG = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+  const PLAY_SVG = '<path d="M8 5v14l11-7z"/>';
+  
+  // ========== Utils ==========
+  const esc = s => { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; };
+  const fmt = s => `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  const getElapsed = () => recState === 'recording' ? elapsed + Math.floor((Date.now() - startTime) / 1000) : elapsed;
+  
+  function setChip(chip, textEl, cls, text) {
+    chip.className = `chip ${cls}`;
+    textEl.textContent = text;
+  }
+  
+  function showWarn(msg) { warnMsg.innerHTML = msg; warnMsg.classList.add('show'); }
+  function hideWarn() { warnMsg.classList.remove('show'); }
+  function showErr(title, msg) { errMsg.innerHTML = `<strong>${title}</strong>${msg || ''}`; errMsg.classList.add('show'); }
+  function hideErr() { errMsg.classList.remove('show'); }
+  
+  // ========== Browser detection ==========
+  const UA = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(UA);
+  const isAndroid = /Android/i.test(UA);
+  const isKakao = /KAKAOTALK/i.test(UA);
+  const isLine = /Line/i.test(UA);
+  const isNaver = /NAVER\(inapp/i.test(UA);
+  const isInApp = isKakao || isLine || isNaver || /FBAN|FBAV|Instagram/i.test(UA);
+  const isFirefox = /Firefox/i.test(UA);
+  const isMobile = isIOS || isAndroid;
+  
+  // ========== Waveform ==========
+  function buildWaveformBars() {
+    waveform.innerHTML = '';
+    for (let i = 0; i < NUM_BARS; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'wave-bar';
+      bar.style.height = '4px';
+      waveform.appendChild(bar);
+    }
+  }
+  
+  function startAudioAnalysis(streamForAnalysis) {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaStreamSource(streamForAnalysis);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.7;
+      source.connect(analyser);
+      dataArray = new Uint8Array(analyser.frequencyBinCount);
+      
+      const bars = waveform.querySelectorAll('.wave-bar');
+      waveform.classList.remove('idle');
+      
+      function draw() {
+        if (!analyser || recState === 'idle' || recState === 'error') return;
+        
+        if (recState === 'recording') {
+          analyser.getByteFrequencyData(dataArray);
+          
+          for (let i = 0; i < NUM_BARS; i++) {
+            const dataIdx = Math.floor((i / NUM_BARS) * dataArray.length);
+            const value = dataArray[dataIdx] || 0;
+            // Map 0-255 to 4-50px
+            const height = 4 + (value / 255) * 46;
+            bars[i].style.height = height + 'px';
+          }
+        }
+        animFrame = requestAnimationFrame(draw);
+      }
+      
+      draw();
+    } catch (e) {
+      console.warn('[Audio analysis failed]', e);
+    }
+  }
+  
+  function stopAudioAnalysis() {
+    if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+    if (audioCtx) {
+      try { audioCtx.close(); } catch(e) {}
+      audioCtx = null;
+    }
+    analyser = null;
+    dataArray = null;
+    
+    // Reset bars
+    const bars = waveform.querySelectorAll('.wave-bar');
+    bars.forEach(b => b.style.height = '4px');
+    waveform.classList.add('idle');
+  }
+  
+  function pauseWaveform() {
+    if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+    const bars = waveform.querySelectorAll('.wave-bar');
+    bars.forEach(b => b.style.height = '6px');
+  }
+  
+  function resumeWaveform() {
+    if (analyser && !animFrame) {
+      const bars = waveform.querySelectorAll('.wave-bar');
+      function draw() {
+        if (!analyser || recState !== 'recording') return;
+        analyser.getByteFrequencyData(dataArray);
+        for (let i = 0; i < NUM_BARS; i++) {
+          const dataIdx = Math.floor((i / NUM_BARS) * dataArray.length);
+          const value = dataArray[dataIdx] || 0;
+          const height = 4 + (value / 255) * 46;
+          bars[i].style.height = height + 'px';
+        }
+        animFrame = requestAnimationFrame(draw);
+      }
+      draw();
+    }
+  }
+  
+  // ========== STT Support Check ==========
+  function checkSTT() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    
+    if (!SR) {
+      sttSupported = false;
+      if (isFirefox) sttFailReason = 'Firefox는 음성 인식 미지원';
+      else if (isIOS) sttFailReason = 'iOS는 음성 인식 미지원 (Safari 포함)';
+      else sttFailReason = '브라우저가 음성 인식 미지원';
+      setChip(sttChip, sttChipText, 'err', '자막 미지원');
+      return false;
+    }
+    
+    if (isInApp) {
+      sttSupported = false;
+      sttFailReason = '인앱 브라우저는 자막 불가';
+      setChip(sttChip, sttChipText, 'warn', '인앱 브라우저');
+      showWarn('💡 <strong>외부 브라우저로 열기</strong><br>카카오톡 등 인앱 브라우저는 음성 인식이 차단됩니다. 메뉴(⋮) → <strong>"다른 브라우저로 열기"</strong>로 Chrome/Safari에서 열어주세요.');
+      return false;
+    }
+    
+    if (isIOS) {
+      // iOS Safari has webkitSpeechRecognition but it doesn't actually work
+      sttSupported = false;
+      sttFailReason = 'iOS는 Web Speech API 미지원';
+      setChip(sttChip, sttChipText, 'warn', 'iOS 자막 제한');
+      showWarn('📱 <strong>iOS 자막 제한</strong><br>iPhone/iPad의 Safari는 실시간 자막을 지원하지 않습니다. 녹음은 정상 작동합니다.');
+      return false;
+    }
+    
+    sttSupported = true;
+    setChip(sttChip, sttChipText, 'ok', '자막 사용 가능');
+    return true;
+  }
+  
+  // ========== Permission Check ==========
+  async function checkPerm() {
+    if (!navigator.mediaDevices) {
+      setChip(micChip, micChipText, 'err', '마이크 미지원');
+      return;
+    }
+    
+    if (!navigator.permissions) {
+      setChip(micChip, micChipText, 'warn', '마이크 권한 확인 불가');
+      return;
+    }
+    
+    try {
+      const r = await navigator.permissions.query({ name: 'microphone' });
+      updatePerm(r.state);
+      r.onchange = () => updatePerm(r.state);
+    } catch {
+      setChip(micChip, micChipText, 'warn', '마이크 권한 확인 불가');
+    }
+  }
+  
+  function updatePerm(state) {
+    if (state === 'granted') setChip(micChip, micChipText, 'ok', '마이크 허용됨');
+    else if (state === 'denied') setChip(micChip, micChipText, 'err', '마이크 거부됨');
+    else setChip(micChip, micChipText, 'warn', '마이크 권한 필요');
+  }
+  
+  // ========== STT (Web Speech) ==========
+  function startSTT() {
+    if (!sttSupported) return;
+    
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    
+    try {
+      if (recognition) {
+        try { recognition.abort(); } catch(e) {}
+      }
+      
+      recognition = new SR();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'ko-KR';
+      recognition.maxAlternatives = 1;
+      
+      recognition.onstart = () => {
+        recogActive = true;
+        sttRestartLock = false;
+      };
+      
+      recognition.onresult = (e) => {
+        let interim = '', final = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) final += t + ' ';
+          else interim += t;
+        }
+        if (final) finalText += final;
+        interimText = interim;
+        renderCaption();
+      };
+      
+      recognition.onerror = (e) => {
+        console.warn('[STT error]', e.error);
+        
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          sttRestartLock = true;
+          renderCaptionError('🎤 마이크 권한이 필요합니다.');
+        } else if (e.error === 'network') {
+          renderCaptionError('⚠️ 네트워크 오류 (회사망 차단 가능성). 녹음은 계속됩니다.');
+        } else if (e.error === 'no-speech' || e.error === 'aborted') {
+          // ignore
+        } else if (e.error === 'audio-capture') {
+          renderCaptionError('🎤 마이크 입력 실패');
+        } else if (e.error === 'language-not-supported') {
+          renderCaptionError('한국어 음성 인식 미지원');
+          sttRestartLock = true;
+        }
+      };
+      
+      recognition.onend = () => {
+        recogActive = false;
+        if (!sttRestartLock && recState === 'recording') {
+          setTimeout(() => {
+            if (recState === 'recording' && !recogActive) {
+              try { recognition.start(); } catch(e) {}
+            }
+          }, 300);
+        }
+      };
+      
+      recognition.start();
+    } catch (e) {
+      console.warn('[STT start failed]', e);
+      renderCaptionError('자막 시작 실패');
+    }
+  }
+  
+  function stopSTT() {
+    sttRestartLock = true;
+    if (recognition) {
+      try { recognition.stop(); } catch(e) {}
+      try { recognition.abort(); } catch(e) {}
+      recognition = null;
+    }
+    recogActive = false;
+  }
+  
+  // ========== Caption Render (FIXED - no outerHTML) ==========
+  function renderCaption() {
+    caption.classList.remove('error');
+    
+    if (!finalText && !interimText) {
+      const msg = sttSupported ? '말씀하시면 자막이 표시됩니다' : (sttFailReason || '자막 사용 불가');
+      caption.innerHTML = `<div class="caption-empty">${esc(msg)}</div>`;
+      return;
+    }
+    
+    const headerHtml = sttSupported && recState === 'recording' 
+      ? '<div class="caption-header"><span class="live-pulse"></span>LIVE</div>'
+      : '';
+    
+    caption.innerHTML = headerHtml +
+      '<span class="caption-final">' + esc(finalText) + '</span>' +
+      '<span class="caption-interim">' + esc(interimText) + '</span>';
+    caption.scrollTop = caption.scrollHeight;
+  }
+  
+  function renderCaptionError(msg) {
+    caption.classList.add('error');
+    caption.innerHTML = `<div class="caption-error-msg">${esc(msg)}</div>`;
+  }
+  
+  // ========== UI Update ==========
+  function updateUI() {
+    // Reset all state classes
+    recorder.classList.remove('error');
+    waveform.classList.remove('recording', 'paused-state', 'error-state', 'idle');
+    recordBtn.classList.remove('recording', 'error');
+    
+    if (recState === 'idle') {
+      pauseBtn.disabled = true;
+      stopBtn.disabled = true;
+      pauseBtn.classList.remove('active');
+      pauseIcon.innerHTML = PAUSE_SVG;
+      micIcon.innerHTML = MIC_SVG;
+      recordLabel.textContent = '녹음';
+      timerLabel.textContent = '준비됨';
+      timerLabel.className = 'timer-label';
+      timer.classList.remove('paused');
+      waveform.classList.add('idle');
+    } else if (recState === 'recording') {
+      recordBtn.classList.add('recording');
+      pauseBtn.disabled = false;
+      stopBtn.disabled = false;
+      pauseBtn.classList.remove('active');
+      pauseIcon.innerHTML = PAUSE_SVG;
+      micIcon.innerHTML = MIC_SVG;
+      recordLabel.textContent = '녹음 중';
+      timerLabel.textContent = '● 녹음 중';
+      timerLabel.className = 'timer-label recording';
+      timer.classList.remove('paused');
+      waveform.classList.add('recording');
+    } else if (recState === 'paused') {
+      pauseBtn.classList.add('active');
+      pauseIcon.innerHTML = PLAY_SVG;
+      recordLabel.textContent = '녹음';
+      timerLabel.textContent = '⏸ 일시정지';
+      timerLabel.className = 'timer-label paused';
+      timer.classList.add('paused');
+      waveform.classList.add('paused-state');
+    } else if (recState === 'error') {
+      recorder.classList.add('error');
+      recordBtn.classList.add('error');
+      pauseBtn.disabled = true;
+      stopBtn.disabled = true;
+      micIcon.innerHTML = ERR_SVG;
+      recordLabel.textContent = '실패';
+      timerLabel.textContent = '⚠ 녹음 실패';
+      timerLabel.className = 'timer-label error';
+      timer.classList.remove('paused');
+      waveform.classList.add('error-state');
+    }
+  }
+  
+  function tickTimer() { timer.textContent = fmt(getElapsed()); }
+  
+  // ========== Stream caching (avoid re-asking permission) ==========
+  async function getOrCreateStream() {
+    // Reuse existing stream if its tracks are still live
+    if (stream && stream.getAudioTracks().length > 0) {
+      const track = stream.getAudioTracks()[0];
+      if (track.readyState === 'live' && !track.muted) {
+        return stream;
+      }
+      // Stream is stale, clean it up
+      try { stream.getTracks().forEach(t => t.stop()); } catch(e) {}
+      stream = null;
+    }
+    
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    return stream;
+  }
+  
+  // ========== Recording ==========
+  async function startRecording() {
+    hideErr();
+    hideWarn();
+    recState = 'idle';
+    
+    try {
+      await getOrCreateStream();
+      
+      const mime = MediaRecorder.isTypeSupported('audio/webm') 
+        ? 'audio/webm' 
+        : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+      
+      mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      audioChunks = [];
+      
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+      
+      mediaRecorder.onstop = () => {
+        const finalMime = mediaRecorder.mimeType || 'audio/webm';
+        const blob = new Blob(audioChunks, { type: finalMime });
+        const url = URL.createObjectURL(blob);
+        const duration = getElapsed();
+        const transcript = (finalText + interimText).trim();
+        
+        if (blob.size > 0 && duration > 0) {
+          counter++;
+          recordings.unshift({
+            id: Date.now(),
+            name: `녹음 ${counter}`,
+            url, blob, duration,
+            mime: finalMime,
+            transcript,
+            date: new Date().toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+          });
+        }
+        
+        cleanup();
+        renderList();
+      };
+      
+      mediaRecorder.onerror = (e) => {
+        console.error('[MediaRecorder error]', e);
+        handleRecordingError('녹음 중 오류 발생', e.error?.message || '알 수 없는 오류');
+      };
+      
+      mediaRecorder.start();
+      recState = 'recording';
+      startTime = Date.now();
+      elapsed = 0;
+      finalText = ''; interimText = '';
+      renderCaption();
+      updateUI();
+      timerInt = setInterval(tickTimer, 250);
+      checkPerm();
+      
+      // Start waveform analysis
+      startAudioAnalysis(stream);
+      
+      // Start STT (with small delay to ensure recorder is going)
+      if (sttSupported) setTimeout(startSTT, 150);
+      
+    } catch (err) {
+      console.error('[Record start]', err);
+      
+      let title = '녹음 실패', msg = '';
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        title = '🎤 마이크 권한 거부됨';
+        msg = '브라우저 주소창의 🔒 아이콘을 눌러 권한을 허용해주세요.';
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        title = '마이크 없음';
+        msg = '마이크가 연결되어 있는지 확인해주세요.';
+      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+        title = '마이크 사용 중';
+        msg = '다른 앱이 마이크를 사용 중입니다. 종료 후 다시 시도해주세요.';
+      } else if (err.name === 'SecurityError') {
+        title = '🔒 보안 차단됨';
+        msg = 'HTTPS 환경에서만 사용 가능합니다.';
+      } else if (err.name === 'OverconstrainedError') {
+        title = '마이크 설정 오류';
+        msg = '요청한 마이크 설정을 사용할 수 없습니다.';
+      } else {
+        msg = err.message || '알 수 없는 오류';
+      }
+      
+      handleRecordingError(title, msg);
+      checkPerm();
+    }
+  }
+  
+  function handleRecordingError(title, msg) {
+    recState = 'error';
+    showErr(title, msg);
+    updateUI();
+    
+    // Auto-clear error state after 3 seconds
+    setTimeout(() => {
+      if (recState === 'error') {
+        cleanup();
+      }
+    }, 3000);
+  }
+  
+  function togglePause() {
+    if (!mediaRecorder) return;
+    if (recState === 'recording') {
+      try {
+        mediaRecorder.pause();
+        elapsed += Math.floor((Date.now() - startTime) / 1000);
+        recState = 'paused';
+        clearInterval(timerInt);
+        stopSTT();
+        pauseWaveform();
+        tickTimer();
+        updateUI();
+      } catch (e) {
+        console.warn('[Pause failed]', e);
+      }
+    } else if (recState === 'paused') {
+      try {
+        mediaRecorder.resume();
+        startTime = Date.now();
+        recState = 'recording';
+        timerInt = setInterval(tickTimer, 250);
+        if (sttSupported) setTimeout(startSTT, 100);
+        resumeWaveform();
+        updateUI();
+      } catch (e) {
+        console.warn('[Resume failed]', e);
+      }
+    }
+  }
+  
+  function stopRecording() {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      if (recState === 'recording') elapsed += Math.floor((Date.now() - startTime) / 1000);
+      stopSTT();
+      try { mediaRecorder.stop(); } catch(e) { console.warn('[Stop failed]', e); cleanup(); }
+    }
+    clearInterval(timerInt);
+  }
+  
+  function cleanup() {
+    // Don't stop the stream — keep it alive so we don't re-prompt for permission
+    stopAudioAnalysis();
+    recState = 'idle';
+    elapsed = 0;
+    clearInterval(timerInt);
+    timer.textContent = '00:00';
+    finalText = ''; interimText = '';
+    renderCaption();
+    updateUI();
+  }
+  
+  // Release stream only when leaving the page
+  window.addEventListener('beforeunload', () => {
+    if (stream) {
+      try { stream.getTracks().forEach(t => t.stop()); } catch(e) {}
+    }
+    stopSTT();
+  });
+  
+  // Release stream if page hidden for a while (battery saver)
+  let hideTimer = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && recState === 'idle') {
+      hideTimer = setTimeout(() => {
+        if (stream && recState === 'idle') {
+          try { stream.getTracks().forEach(t => t.stop()); } catch(e) {}
+          stream = null;
+        }
+      }, 60000); // release after 1 minute hidden
+    } else if (!document.hidden && hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  });
+  
+  // ========== List Render ==========
+  function renderList() {
+    if (recordings.length === 0) {
+      list.innerHTML = '<div class="empty"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg><div>아직 녹음이 없어요</div></div>';
+      count.textContent = '';
+      return;
+    }
+    
+    count.textContent = `${recordings.length}개`;
+    
+    list.innerHTML = recordings.map(r => `
+      <div class="item" data-id="${r.id}">
+        <div class="item-head">
+          <div class="item-info">
+            <span class="item-name">${esc(r.name)}</span>
+            <span class="item-meta">${esc(r.date)} · ${fmt(r.duration)}</span>
+          </div>
+          <div class="item-actions">
+            <button class="icon-btn" onclick="window.__app.toggleMenu(event, ${r.id})" title="다운로드">
+              <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            </button>
+            <div class="menu" id="menu-${r.id}">
+              <div class="menu-label">음성 형식</div>
+              <div class="fmt-row">
+                <div class="fmt-opt active" data-fmt="webm" data-id="${r.id}">WebM</div>
+                <div class="fmt-opt" data-fmt="mp3" data-id="${r.id}">MP3</div>
+              </div>
+              <hr>
+              <button class="mi" onclick="window.__app.dl(${r.id}, 'audio')">🎵 음성 다운로드</button>
+              <button class="mi" onclick="window.__app.dl(${r.id}, 'text')" ${!r.transcript ? 'disabled' : ''}>📝 자막 다운로드 (.txt)</button>
+              <button class="mi" onclick="window.__app.dl(${r.id}, 'both')" ${!r.transcript ? 'disabled' : ''}>📦 음성 + 자막</button>
+            </div>
+            <button class="icon-btn del" onclick="window.__app.del(${r.id})" title="삭제">
+              <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            </button>
+          </div>
+        </div>
+        <audio controls src="${r.url}"></audio>
+        <div class="transcript ${r.transcript ? '' : 'empty-t'}">${r.transcript ? esc(r.transcript) : '자막 없음'}</div>
+      </div>
+    `).join('');
+    
+    document.querySelectorAll('.fmt-opt').forEach(opt => {
+      opt.addEventListener('click', e => {
+        e.stopPropagation();
+        const id = opt.dataset.id;
+        const menu = $(`menu-${id}`);
+        menu.querySelectorAll('.fmt-opt').forEach(o => o.classList.remove('active'));
+        opt.classList.add('active');
+      });
+    });
+  }
+  
+  // ========== Audio conversion ==========
+  async function blobToAB(blob) {
+    const ab = await blob.arrayBuffer();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ctx.decodeAudioData(ab);
+    ctx.close();
+    return buf;
+  }
+  
+  async function toMP3(blob) {
+    if (typeof lamejs === 'undefined') throw new Error('MP3 인코더 로드 안됨');
+    const buf = await blobToAB(blob);
+    const sr = buf.sampleRate;
+    const nch = Math.min(buf.numberOfChannels, 2);
+    const sL = buf.getChannelData(0);
+    const sR = nch > 1 ? buf.getChannelData(1) : null;
+    const iL = new Int16Array(sL.length);
+    const iR = sR ? new Int16Array(sR.length) : null;
+    for (let i = 0; i < sL.length; i++) {
+      const l = Math.max(-1, Math.min(1, sL[i]));
+      iL[i] = l < 0 ? l * 0x8000 : l * 0x7FFF;
+      if (iR) { const r = Math.max(-1, Math.min(1, sR[i])); iR[i] = r < 0 ? r * 0x8000 : r * 0x7FFF; }
+    }
+    const enc = new lamejs.Mp3Encoder(nch, sr, 128);
+    const data = [];
+    const bs = 1152;
+    for (let i = 0; i < iL.length; i += bs) {
+      const cL = iL.subarray(i, i + bs);
+      let mp3buf;
+      if (iR) mp3buf = enc.encodeBuffer(cL, iR.subarray(i, i + bs));
+      else mp3buf = enc.encodeBuffer(cL);
+      if (mp3buf.length > 0) data.push(mp3buf);
+    }
+    const fin = enc.flush();
+    if (fin.length > 0) data.push(fin);
+    return new Blob(data, { type: 'audio/mp3' });
+  }
+  
+  function dlFile(url, fn) {
+    const a = document.createElement('a');
+    a.href = url; a.download = fn;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+  
+  async function dlAudio(rec, fmt) {
+    try {
+      let blob, ext;
+      if (fmt === 'webm') {
+        blob = rec.blob;
+        ext = rec.mime.includes('webm') ? 'webm' : (rec.mime.includes('mp4') ? 'm4a' : 'webm');
+      } else if (fmt === 'mp3') {
+        overlay.classList.add('show');
+        overlayText.textContent = 'MP3로 변환 중...';
+        blob = await toMP3(rec.blob);
+        ext = 'mp3';
+        overlay.classList.remove('show');
+      }
+      const url = URL.createObjectURL(blob);
+      dlFile(url, `${rec.name}.${ext}`);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      overlay.classList.remove('show');
+      showErr('변환 실패', e.message);
+    }
+  }
+  
+  function dlText(rec) {
+    const header = `${rec.name}\n날짜: ${rec.date}\n길이: ${fmt(rec.duration)}\n${'='.repeat(40)}\n\n`;
+    const blob = new Blob([header + rec.transcript], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    dlFile(url, `${rec.name}.txt`);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  
+  async function download(id, type) {
+    const rec = recordings.find(r => r.id === id);
+    if (!rec) return;
+    const menu = $(`menu-${id}`);
+    const fmtSel = menu.querySelector('.fmt-opt.active').dataset.fmt;
+    menu.classList.remove('show');
+    
+    if (type === 'audio' || type === 'both') await dlAudio(rec, fmtSel);
+    if (type === 'text' || type === 'both') {
+      if (rec.transcript) setTimeout(() => dlText(rec), type === 'both' ? 400 : 0);
+    }
+  }
+  
+  function toggleMenu(e, id) {
+    e.stopPropagation();
+    document.querySelectorAll('.menu').forEach(m => {
+      if (m.id !== `menu-${id}`) m.classList.remove('show');
+    });
+    $(`menu-${id}`).classList.toggle('show');
+  }
+  
+  function deleteRec(id) {
+    const rec = recordings.find(r => r.id === id);
+    if (rec) URL.revokeObjectURL(rec.url);
+    recordings = recordings.filter(r => r.id !== id);
+    renderList();
+  }
+  
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.menu') && !e.target.closest('.icon-btn')) {
+      document.querySelectorAll('.menu').forEach(m => m.classList.remove('show'));
+    }
+  });
+  
+  // ========== Events ==========
+  recordBtn.addEventListener('click', () => {
+    if (recState === 'idle' || recState === 'error') {
+      hideErr();
+      startRecording();
+    }
+  });
+  pauseBtn.addEventListener('click', togglePause);
+  stopBtn.addEventListener('click', stopRecording);
+  
+  document.addEventListener('keydown', e => {
+    if (['AUDIO', 'INPUT', 'BUTTON', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (recState === 'idle' || recState === 'error') {
+        hideErr();
+        startRecording();
+      } else togglePause();
+    } else if (e.code === 'Escape' && recState !== 'idle' && recState !== 'error') {
+      e.preventDefault();
+      stopRecording();
+    }
+  });
+  
+  window.__app = { dl: download, del: deleteRec, toggleMenu };
+  
+  // ========== Init ==========
+  buildWaveformBars();
+  checkSTT();
+  checkPerm();
+  updateUI();
+})();
+</script>
+</body>
+</html>
